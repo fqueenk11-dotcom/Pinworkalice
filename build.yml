@@ -1,0 +1,50 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Unpack project
+        run: |
+          if [ -f pinboard.zip ]; then
+            rm -rf proj && mkdir proj && unzip -q pinboard.zip -d proj
+          fi
+          if [ -d proj/PinBoard ]; then echo "DIR=proj/PinBoard" >> "$GITHUB_ENV"; else echo "DIR=." >> "$GITHUB_ENV"; fi
+
+      - name: Build debug APK
+        run: |
+          cd "$DIR"
+          gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Collect APK
+        run: cp "$DIR/app/build/outputs/apk/debug/app-debug.apk" PinBoard.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PinBoard-apk
+          path: PinBoard.apk
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: pinboard-${{ github.run_number }}
+          name: PinBoard ${{ github.run_number }}
+          files: PinBoard.apk
