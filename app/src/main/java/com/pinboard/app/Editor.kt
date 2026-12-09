@@ -10,16 +10,18 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -51,6 +53,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,6 +65,68 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
+private val Danger = Color(0xFFD64545)
+
+/** Ввод интервала вручную: число + единица (мин/ч), допустимо от 1 минуты до 12 часов. */
+@Composable
+fun IntervalPicker(initial: Int, onChange: (Int?) -> Unit) {
+    val startHours = initial % 60 == 0
+    var unitHours by remember { mutableStateOf(startHours) }
+    var txt by remember { mutableStateOf(if (startHours) (initial / 60).toString() else initial.toString()) }
+
+    fun minutesOrNull(): Int? {
+        val v = txt.toIntOrNull() ?: return null
+        val m = v * (if (unitHours) 60 else 1)
+        return if (m in 1..720) m else null
+    }
+
+    val cur = minutesOrNull()
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TextField(
+                value = txt,
+                onValueChange = {
+                    if (it.length <= 3 && it.all { c -> c.isDigit() }) {
+                        txt = it
+                        onChange(minutesOrNull())
+                    }
+                },
+                modifier = Modifier.width(96.dp),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                shape = RoundedCornerShape(14.dp),
+                textStyle = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Ink.copy(0.09f),
+                    unfocusedContainerColor = Ink.copy(0.09f),
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    cursorColor = Ink
+                )
+            )
+            Pill("мин", !unitHours) { unitHours = false; onChange(minutesOrNull()) }
+            Pill("ч", unitHours) { unitHours = true; onChange(minutesOrNull()) }
+        }
+        if (cur == null) {
+            Text("Введи от 1 минуты до 12 часов", fontSize = 12.sp, color = Danger)
+        } else {
+            Text("Каждые " + intervalLabel(cur), fontSize = 12.sp, color = Ink.copy(0.6f))
+        }
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IntervalPresets.forEach { m ->
+                Pill(intervalLabel(m), cur == m) {
+                    if (m % 60 == 0) {
+                        unitHours = true; txt = (m / 60).toString()
+                    } else {
+                        unitHours = false; txt = m.toString()
+                    }
+                    onChange(m)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun NoteEditor(
     initial: Note?,
@@ -71,12 +136,14 @@ fun NoteEditor(
     onDone: (() -> Unit)? = null,
     onSnooze: ((Int) -> Unit)? = null,
     onTest: (() -> Unit)? = null,
+    defaultFont: Int = 18,
+    defaultInterval: Int = 60,
 ) {
     var text by remember { mutableStateOf(initial?.text ?: "") }
     var colorIdx by remember { mutableIntStateOf(initial?.colorIdx ?: 0) }
-    var font by remember { mutableIntStateOf(initial?.fontSize ?: 18) }
+    var font by remember { mutableIntStateOf(initial?.fontSize ?: defaultFont) }
     var remind by remember { mutableStateOf(initial?.remind ?: true) }
-    var interval by remember { mutableIntStateOf(initial?.intervalMin ?: 60) }
+    var interval by remember { mutableStateOf<Int?>(initial?.intervalMin ?: defaultInterval) }
     var confirmDelete by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -115,16 +182,16 @@ fun NoteEditor(
                 textStyle = TextStyle(
                     fontSize = font.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Ink,
+                    color = NoteInk,
                     lineHeight = (font * 1.25f).sp
                 ),
-                placeholder = { Text("Что нужно не забыть?", color = Ink.copy(0.4f)) },
+                placeholder = { Text("Что нужно не забыть?", color = NoteInk.copy(0.4f)) },
                 colors = TextFieldDefaults.colors(
                     focusedContainerColor = paper,
                     unfocusedContainerColor = paper,
                     focusedIndicatorColor = Color.Transparent,
                     unfocusedIndicatorColor = Color.Transparent,
-                    cursorColor = Ink
+                    cursorColor = NoteInk
                 )
             )
 
@@ -136,30 +203,18 @@ fun NoteEditor(
                             .size(38.dp)
                             .clip(CircleShape)
                             .background(c)
-                            .border(if (sel) 2.5.dp else 1.dp, if (sel) Ink else Color(0x22000000), CircleShape)
+                            .border(if (sel) 2.5.dp else 1.dp, if (sel) Ink else Ink.copy(0.15f), CircleShape)
                             .clickable { colorIdx = i },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (sel) Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp), tint = Ink)
+                        if (sel) Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp), tint = NoteInk)
                     }
                 }
             }
 
             Column {
                 Text("Размер текста: $font", fontSize = 13.sp, color = Ink.copy(0.7f), fontWeight = FontWeight.Medium)
-                Slider(
-                    value = font.toFloat(),
-                    onValueChange = { font = it.roundToInt() },
-                    valueRange = 14f..30f,
-                    steps = 15,
-                    colors = SliderDefaults.colors(
-                        thumbColor = Ink,
-                        activeTrackColor = Ink,
-                        inactiveTrackColor = Color(0x22000000),
-                        activeTickColor = Color.Transparent,
-                        inactiveTickColor = Color.Transparent
-                    )
-                )
+                FontSlider(font, onChange = { font = it })
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -171,19 +226,14 @@ fun NoteEditor(
                 Switch(
                     checked = remind,
                     onCheckedChange = { remind = it },
-                    colors = SwitchDefaults.colors(checkedTrackColor = Ink, checkedThumbColor = Color.White)
+                    colors = SwitchDefaults.colors(checkedTrackColor = Ink, checkedThumbColor = OnInk)
                 )
             }
 
             AnimatedVisibility(remind) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Повторять каждые", fontSize = 13.sp, color = Ink.copy(0.7f), fontWeight = FontWeight.Medium)
-                    Row(
-                        Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Intervals.forEach { m -> Pill(intervalLabel(m), interval == m) { interval = m } }
-                    }
+                    IntervalPicker(interval ?: defaultInterval) { interval = it }
                     if (initial != null && initial.remind && !initial.done && interval == initial.intervalMin) {
                         val fmt = SimpleDateFormat("d MMM, HH:mm", Locale("ru"))
                         Text(
@@ -209,7 +259,7 @@ fun NoteEditor(
                         TextButton(onClick = { if (confirmDelete) onDelete() else confirmDelete = true }) {
                             Text(
                                 if (confirmDelete) "Точно удалить?" else "Удалить",
-                                color = Color(0xFFD64545), fontWeight = FontWeight.SemiBold
+                                color = Danger, fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
@@ -223,19 +273,40 @@ fun NoteEditor(
                 }
             }
 
+            val canSave = text.isNotBlank() && (!remind || interval != null)
             Button(
-                onClick = { onSave(text.trim(), colorIdx, font, remind, interval) },
-                enabled = text.isNotBlank(),
+                onClick = {
+                    onSave(text.trim(), colorIdx, font, remind, interval ?: initial?.intervalMin ?: defaultInterval)
+                },
+                enabled = canSave,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(50.dp),
                 shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Color.White)
+                colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = OnInk)
             ) {
                 Text(if (initial == null) "Приколоть" else "Сохранить", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
         }
     }
+}
+
+@Composable
+fun FontSlider(value: Int, onChange: (Int) -> Unit, onFinished: () -> Unit = {}) {
+    Slider(
+        value = value.toFloat(),
+        onValueChange = { onChange(it.roundToInt()) },
+        onValueChangeFinished = onFinished,
+        valueRange = 14f..30f,
+        steps = 15,
+        colors = SliderDefaults.colors(
+            thumbColor = Ink,
+            activeTrackColor = Ink,
+            inactiveTrackColor = Ink.copy(0.15f),
+            activeTickColor = Color.Transparent,
+            inactiveTickColor = Color.Transparent
+        )
+    )
 }
 
 @Composable
@@ -263,7 +334,7 @@ fun DoneDialog(
                     fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Ink
                 )
                 if (done.isNotEmpty()) {
-                    TextButton(onClick = onClear) { Text("Очистить", color = Color(0xFFD64545)) }
+                    TextButton(onClick = onClear) { Text("Очистить", color = Danger) }
                 }
             }
             if (done.isEmpty()) {
@@ -283,11 +354,11 @@ fun DoneDialog(
                                 n.text,
                                 modifier = Modifier.weight(1f),
                                 maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = Ink
+                                fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = NoteInk
                             )
-                            TextButton(onClick = { onRestore(n) }) { Text("Вернуть", color = Ink) }
+                            TextButton(onClick = { onRestore(n) }) { Text("Вернуть", color = NoteInk) }
                             IconButton(onClick = { onDelete(n) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = Ink.copy(0.7f))
+                                Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = NoteInk.copy(0.7f))
                             }
                         }
                     }
@@ -299,7 +370,7 @@ fun DoneDialog(
                     .fillMaxWidth()
                     .height(48.dp),
                 shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = Color.White)
+                colors = ButtonDefaults.buttonColors(containerColor = Ink, contentColor = OnInk)
             ) { Text("Закрыть", fontWeight = FontWeight.SemiBold) }
         }
     }

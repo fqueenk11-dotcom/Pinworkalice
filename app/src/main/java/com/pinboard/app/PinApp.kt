@@ -6,6 +6,7 @@ class PinApp : Application() {
     override fun onCreate() {
         super.onCreate()
         NoteStore.init(this)
+        AppSettings.init(this)
         Notifier.createChannel(this)
     }
 }

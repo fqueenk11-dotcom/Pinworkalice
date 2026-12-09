@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Settings as SettingsIcon
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -75,12 +77,14 @@ private val NoteMinHeight = 150.dp
 fun PinBoardScreen(openId: MutableState<Int?>, vm: NotesViewModel = viewModel()) {
     val ctx = LocalContext.current
     val all by vm.notes.collectAsStateWithLifecycle()
+    val prefs by AppSettings.prefs.collectAsStateWithLifecycle()
     val active = all.filter { !it.done }
     val doneList = all.filter { it.done }
 
     var editing by remember { mutableStateOf<Note?>(null) }
     var creating by remember { mutableStateOf(false) }
     var showDone by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
 
     var notifOk by remember { mutableStateOf(NotificationManagerCompat.from(ctx).areNotificationsEnabled()) }
     var asked by remember { mutableStateOf(false) }
@@ -103,7 +107,7 @@ fun PinBoardScreen(openId: MutableState<Int?>, vm: NotesViewModel = viewModel())
     }
 
     Box(Modifier.fillMaxSize()) {
-        GlassBackground()
+        GlassBackground(prefs.palette)
 
         Column(
             Modifier
@@ -119,15 +123,19 @@ fun PinBoardScreen(openId: MutableState<Int?>, vm: NotesViewModel = viewModel())
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("PinBoard", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Ink)
+                    Text("PinBoard", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Fg)
                     Text(
                         "${active.size} ${plural(active.size)}",
-                        fontSize = 13.sp, color = Ink.copy(0.6f)
+                        fontSize = 13.sp, color = Fg.copy(0.6f)
                     )
                 }
+                GlassPill(onClick = { showSettings = true }) {
+                    Icon(SettingsIcon, contentDescription = "Настройки", modifier = Modifier.size(18.dp), tint = Ink)
+                }
+                Spacer(Modifier.width(8.dp))
                 GlassPill(onClick = { showDone = true }) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp), tint = Ink)
-                    Text("Готово: ${doneList.size}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Ink)
+                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp), tint = Fg)
+                    Text("Готово: ${doneList.size}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Fg)
                 }
             }
 
@@ -143,7 +151,7 @@ fun PinBoardScreen(openId: MutableState<Int?>, vm: NotesViewModel = viewModel())
                     Text(
                         "Уведомления выключены, напоминания не придут",
                         modifier = Modifier.weight(1f),
-                        fontSize = 13.sp, color = Ink
+                        fontSize = 13.sp, color = Fg
                     )
                     TextButton(onClick = {
                         if (!asked) {
@@ -162,6 +170,7 @@ fun PinBoardScreen(openId: MutableState<Int?>, vm: NotesViewModel = viewModel())
 
             BoardArea(
                 notes = active,
+                redPins = prefs.redPins,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
@@ -177,17 +186,19 @@ fun PinBoardScreen(openId: MutableState<Int?>, vm: NotesViewModel = viewModel())
                 .padding(28.dp)
                 .size(60.dp)
                 .shadow(10.dp, CircleShape, ambientColor = Color(0x44000000), spotColor = Color(0x66000000))
-                .background(Ink.copy(alpha = 0.88f))
+                .background(Fg.copy(alpha = 0.9f))
                 .clickable { creating = true },
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.Default.Add, contentDescription = "Новая заметка", tint = Color.White, modifier = Modifier.size(28.dp))
+            Icon(Icons.Default.Add, contentDescription = "Новая заметка", tint = FgInv, modifier = Modifier.size(28.dp))
         }
     }
 
     if (creating) {
         NoteEditor(
             initial = null,
+            defaultFont = prefs.defFont,
+            defaultInterval = prefs.defInterval,
             onDismiss = { creating = false },
             onSave = { t, c, f, r, i ->
                 vm.add(t, c, f, r, i)
@@ -218,6 +229,9 @@ fun PinBoardScreen(openId: MutableState<Int?>, vm: NotesViewModel = viewModel())
             onTest = { vm.testNotification(n) }
         )
     }
+    if (showSettings) {
+        SettingsDialog(prefs = prefs, onDismiss = { showSettings = false })
+    }
     if (showDone) {
         DoneDialog(
             done = doneList,
@@ -233,6 +247,7 @@ fun PinBoardScreen(openId: MutableState<Int?>, vm: NotesViewModel = viewModel())
 @Composable
 private fun BoardArea(
     notes: List<Note>,
+    redPins: Boolean,
     modifier: Modifier,
     onTap: (Note) -> Unit,
     onMove: (Int, Float, Float) -> Unit,
@@ -242,13 +257,14 @@ private fun BoardArea(
         val maxXpx = with(density) { (maxWidth - NoteWidth).toPx() }.coerceAtLeast(0f)
         val maxYpx = with(density) { (maxHeight - NoteMinHeight).toPx() }.coerceAtLeast(0f)
 
+        val dotColor = if (LocalDark.current) Color.White.copy(0.10f) else Color.White.copy(0.55f)
         Canvas(Modifier.fillMaxSize()) {
             val step = 26.dp.toPx()
             var yy = step
             while (yy < size.height) {
                 var xx = step
                 while (xx < size.width) {
-                    drawCircle(Color.White.copy(0.55f), radius = 1.2.dp.toPx(), center = Offset(xx, yy))
+                    drawCircle(dotColor, radius = 1.2.dp.toPx(), center = Offset(xx, yy))
                     xx += step
                 }
                 yy += step
@@ -262,7 +278,7 @@ private fun BoardArea(
                     .align(Alignment.Center)
                     .padding(40.dp),
                 textAlign = TextAlign.Center,
-                fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Ink.copy(0.5f)
+                fontSize = 16.sp, fontWeight = FontWeight.Medium, color = Fg.copy(0.5f)
             )
         }
 
@@ -272,6 +288,7 @@ private fun BoardArea(
                 NoteCard(
                     note = n,
                     rank = ranks[n.id] ?: 0,
+                    redPin = redPins,
                     maxX = maxXpx,
                     maxY = maxYpx,
                     onTap = { onTap(n) },
@@ -286,6 +303,7 @@ private fun BoardArea(
 private fun NoteCard(
     note: Note,
     rank: Int,
+    redPin: Boolean,
     maxX: Float,
     maxY: Float,
     onTap: () -> Unit,
@@ -363,7 +381,7 @@ private fun NoteCard(
                     lineHeight = (note.fontSize * 1.25f).sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.SansSerif,
-                    color = Ink,
+                    color = NoteInk,
                     maxLines = 8,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -375,14 +393,14 @@ private fun NoteCard(
                     ) {
                         Icon(
                             Icons.Default.Notifications, contentDescription = null,
-                            modifier = Modifier.size(12.dp), tint = Ink.copy(0.45f)
+                            modifier = Modifier.size(12.dp), tint = NoteInk.copy(0.45f)
                         )
-                        Text(intervalLabel(note.intervalMin), fontSize = 11.sp, color = Ink.copy(0.5f), fontWeight = FontWeight.Medium)
+                        Text(intervalLabel(note.intervalMin), fontSize = 11.sp, color = NoteInk.copy(0.5f), fontWeight = FontWeight.Medium)
                     }
                 }
             }
             Pin(
-                PinColors[note.id.mod(PinColors.size)],
+                if (redPin) PinColors[0] else PinColors[note.id.mod(PinColors.size)],
                 Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 7.dp)
