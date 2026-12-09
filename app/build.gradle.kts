@@ -6,12 +6,12 @@ plugins {
 
 android {
     namespace = "com.pinboard.app"
-    compileSdk = 35
+    compileSdk = 34
 
     defaultConfig {
         applicationId = "com.pinboard.app"
-        minSdk = 33
-        targetSdk = 35
+        minSdk = 26
+        targetSdk = 34
         versionCode = 1
         versionName = "1.0"
     }
